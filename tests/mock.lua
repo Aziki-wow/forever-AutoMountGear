@@ -184,7 +184,12 @@ function ClearCursor()
         end
       end
     end
-    error("bags are full")
+    -- No bag room: an item picked up from the character goes back on it
+    if c.inv and M.equipped[c.inv] == nil then
+      M.equipped[c.inv] = c.id
+    else
+      error("bags are full")
+    end
   end
   M.cursor = nil
 end

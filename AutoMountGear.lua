@@ -186,6 +186,9 @@ local function EquipToSlot(itemID, slot)
         dbg(T("move_slot", itemID, other, slot))
         PickupInventoryItem(other)
         PickupInventoryItem(slot)
+        -- The item that was in `slot` is now on the cursor: put it in the slot
+        -- we took from, so both slots swap instead of one ending up empty.
+        if CursorHasItem() then PickupInventoryItem(other) end
         break
       end
     end
@@ -202,6 +205,32 @@ local function EquipToSlot(itemID, slot)
       msg(T("could_not", name, slot))
     end
   end)
+end
+
+-- Take what is in `slot` off and put it in the first free bag slot. Only if it
+-- is still `itemID`, so we never remove something the player changed meanwhile.
+local function UnequipToBags(slot, itemID)
+  if not itemID or GetInventoryItemID("player", slot) ~= itemID then return end
+  if CursorHasItem() then ClearCursor() end
+  PickupInventoryItem(slot)
+  local numBags = NUM_BAG_SLOTS or 4
+  for bag = 0, numBags do
+    local n = (C_Container and C_Container.GetContainerNumSlots)
+      and C_Container.GetContainerNumSlots(bag) or GetContainerNumSlots(bag)
+    for i = 1, (n or 0) do
+      local id = (C_Container and C_Container.GetContainerItemID)
+        and C_Container.GetContainerItemID(bag, i) or GetContainerItemID(bag, i)
+      if not id then
+        PickupBagItem(bag, i)
+        -- A specialised bag can refuse the item; then the cursor keeps it
+        if not CursorHasItem() then return end
+      end
+    end
+  end
+  -- No room: the item goes back on the character
+  if CursorHasItem() then ClearCursor() end
+  local name = GetItemInfo(itemID) or ("item " .. itemID)
+  msg(T("could_not", name, slot))
 end
 
 local function EquipMountGear()
@@ -223,7 +252,12 @@ end
 local function RestoreGear()
   if not DB.prev then return end
   for slot, id in pairs(DB.prev) do
-    if id then EquipToSlot(id, slot) end
+    if id then
+      EquipToSlot(id, slot)
+    else
+      -- The slot was empty before mounting: empty it again
+      UnequipToBags(slot, DB.items[slot])
+    end
   end
   DB.prev = nil
   dbg(T("restored"))

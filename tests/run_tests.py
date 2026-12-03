@@ -143,16 +143,56 @@ class MountCycle(unittest.TestCase):
         self.assertEqual(self.m.worn(TRINKET1), OLD_TRINKET)
         self.assertTrue(any("item 999" in line for line in self.env.printed()))
 
-    def test_item_already_worn_elsewhere_lands_in_picked_slot(self):
-        # Carrot worn in trinket 2, picked for trinket 1: moved slot -> slot
+    def test_item_already_worn_elsewhere_swaps_slots(self):
+        # Carrot worn in trinket 2, picked for trinket 1: the two trinkets swap
         self.m.wear(TRINKET0, OLD_TRINKET)
         self.m.wear(TRINKET1, CARROT)
         self.m.pick(TRINKET0, CARROT)
         self.env.start()
         self.env.mount()
         self.assertEqual(self.m.worn(TRINKET0), CARROT)
+        self.assertEqual(self.m.worn(TRINKET1), OLD_TRINKET)  # not left empty
+        self.assertFalse(self.m.in_bags(OLD_TRINKET))
         self.env.dismount()
+        # Everything is back where it started
         self.assertEqual(self.m.worn(TRINKET0), OLD_TRINKET)
+        self.assertEqual(self.m.worn(TRINKET1), CARROT)
+        self.assertEqual(self.env.printed(), [])
+
+    def test_slot_empty_before_mount_is_emptied_again(self):
+        self.m.give(CARROT)
+        self.m.pick(TRINKET1, CARROT)  # nothing worn in trinket 2
+        self.env.start()
+        self.env.mount()
+        self.assertEqual(self.m.worn(TRINKET1), CARROT)
+        self.assertEqual(self.m.prev(TRINKET1), False)
+        self.env.dismount()
+        self.assertIsNone(self.m.worn(TRINKET1))
+        self.assertTrue(self.m.in_bags(CARROT))
+        self.assertFalse(self.m.has_prev())
+        self.assertEqual(self.env.printed(), [])
+
+    def test_empty_slot_not_emptied_if_player_changed_it(self):
+        self.m.give(CARROT)
+        self.m.give(OTHER_TRINKET)
+        self.m.pick(TRINKET1, CARROT)
+        self.env.start()
+        self.env.mount()
+        self.m.wear(TRINKET1, OTHER_TRINKET)  # player swapped manually
+        self.env.dismount()
+        self.assertEqual(self.m.worn(TRINKET1), OTHER_TRINKET)
+
+    def test_empty_slot_with_full_bags_keeps_item_and_warns(self):
+        self.m.give(CARROT)
+        self.m.pick(TRINKET1, CARROT)
+        self.env.start()
+        self.env.mount()
+        # fill every bag slot
+        for n in range(200, 200 + 5 * 16):
+            self.m.give(n)
+        self.env.dismount()
+        self.assertEqual(self.m.worn(TRINKET1), CARROT)
+        self.assertTrue(any("could not equip" in l for l in self.env.printed()))
 
 
 class Combat(unittest.TestCase):
