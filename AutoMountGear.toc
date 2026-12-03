@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: AutoMountGear
+## Notes: Equips chosen items when you mount and puts your previous gear back on when you dismount. /amg
+## Author: Aziki
+## Version: @project-version@
+## X-Curse-Project-ID: 000000
+## SavedVariablesPerCharacter: AutoMountGearDB
+
+AutoMountGear.lua

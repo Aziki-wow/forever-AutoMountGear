@@ -1,0 +1,7 @@
+package-as: AutoMountGear
+
+ignore:
+  - README.md
+  - logo.png
+  - .github
+  - tests
