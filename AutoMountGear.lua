@@ -148,15 +148,32 @@ end
 ---------------------------------------------------------------------------
 -- Swap via the cursor (same method as ItemRack): pick the item up from the
 -- bags and "click" the slot. The old item lands where the new one was.
+local function BagSlotCount(bag)
+  if C_Container and C_Container.GetContainerNumSlots then return C_Container.GetContainerNumSlots(bag) end
+  if GetContainerNumSlots then return GetContainerNumSlots(bag) end
+  return 0
+end
+
+local function BagSlotItemID(bag, i)
+  if C_Container then
+    if C_Container.GetContainerItemID then return C_Container.GetContainerItemID(bag, i) end
+    if C_Container.GetContainerItemInfo then
+      local info = C_Container.GetContainerItemInfo(bag, i)
+      if type(info) == "table" then return info.itemID end
+    end
+  end
+  if GetContainerItemID then return GetContainerItemID(bag, i) end
+  if GetContainerItemLink then
+    local link = GetContainerItemLink(bag, i)
+    return link and tonumber(link:match("item:(%d+)"))
+  end
+end
+
 local function FindInBags(itemID)
   local numBags = NUM_BAG_SLOTS or 4
   for bag = 0, numBags do
-    local n = (C_Container and C_Container.GetContainerNumSlots)
-      and C_Container.GetContainerNumSlots(bag) or GetContainerNumSlots(bag)
-    for i = 1, (n or 0) do
-      local id = (C_Container and C_Container.GetContainerItemID)
-        and C_Container.GetContainerItemID(bag, i) or GetContainerItemID(bag, i)
-      if id == itemID then return bag, i end
+    for i = 1, (BagSlotCount(bag) or 0) do
+      if BagSlotItemID(bag, i) == itemID then return bag, i end
     end
   end
 end
@@ -174,6 +191,7 @@ local function EquipToSlot(itemID, slot)
   if GetInventoryItemID("player", slot) == itemID then return end
   if CursorHasItem() then ClearCursor() end
 
+  local reported = false
   local bag, i = FindInBags(itemID)
   if bag then
     dbg(T("from_bag", itemID, bag, i, slot))
@@ -193,12 +211,13 @@ local function EquipToSlot(itemID, slot)
       end
     end
     if GetInventoryItemID("player", slot) ~= itemID and not CursorHasItem() then
-      local name = GetItemInfo(itemID) or ("item " .. itemID)
-      msg(T("not_in_bags", name))
+      -- Not in bags (e.g. left in the bank): silently skip, not an error
+      reported = true
     end
   end
   if CursorHasItem() then ClearCursor() end
 
+  if reported then return end
   C_Timer.After(0.5, function()
     if GetInventoryItemID("player", slot) ~= itemID then
       local name = GetItemInfo(itemID) or ("item " .. itemID)
@@ -215,11 +234,9 @@ local function UnequipToBags(slot, itemID)
   PickupInventoryItem(slot)
   local numBags = NUM_BAG_SLOTS or 4
   for bag = 0, numBags do
-    local n = (C_Container and C_Container.GetContainerNumSlots)
-      and C_Container.GetContainerNumSlots(bag) or GetContainerNumSlots(bag)
+    local n = BagSlotCount(bag)
     for i = 1, (n or 0) do
-      local id = (C_Container and C_Container.GetContainerItemID)
-        and C_Container.GetContainerItemID(bag, i) or GetContainerItemID(bag, i)
+      local id = BagSlotItemID(bag, i)
       if not id then
         PickupBagItem(bag, i)
         -- A specialised bag can refuse the item; then the cursor keeps it
@@ -305,6 +322,14 @@ end
 local ui
 local buttons = {}
 
+local function HaveItem(id)
+  if FindInBags(id) then return true end
+  for slot = 1, 19 do
+    if GetInventoryItemID("player", slot) == id then return true end
+  end
+  return false
+end
+
 local function Refresh()
   if not ui then return end
   for _, b in ipairs(buttons) do
@@ -318,10 +343,18 @@ local function Refresh()
       if quality and GetItemQualityColor then r, g, bl = GetItemQualityColor(quality) end
       b.label:SetText(name or ("item " .. id))
       b.label:SetTextColor(r, g, bl)
+      if HaveItem(id) then
+        b.icon:SetVertexColor(1, 1, 1)
+      else
+        -- Not in bags or worn: it can't be equipped on mount
+        b.icon:SetVertexColor(1, 0.2, 0.2)
+        b.label:SetText((name or ("item " .. id)) .. " |cffff5555(not in bags)|r")
+      end
     else
       b.icon:SetTexture(b.slot.tex)
       b.icon:SetDesaturated(true)
       b.icon:SetAlpha(0.5)
+      b.icon:SetVertexColor(1, 1, 1)
       b.label:SetText(SlotName(b.slot))
       b.label:SetTextColor(0.6, 0.6, 0.6)
     end
@@ -374,19 +407,7 @@ local function EquipLoc(id)
   return select(9, GetItemInfo(id))
 end
 
-local function BagNumSlots(bag)
-  if C_Container and C_Container.GetContainerNumSlots then
-    return C_Container.GetContainerNumSlots(bag)
-  end
-  return GetContainerNumSlots(bag)
-end
-
-local function BagItemID(bag, slot)
-  if C_Container and C_Container.GetContainerItemID then
-    return C_Container.GetContainerItemID(bag, slot)
-  end
-  return GetContainerItemID(bag, slot)
-end
+local BagNumSlots, BagItemID = BagSlotCount, BagSlotItemID
 
 local function Candidates(slotInfo)
   local fits = FITS[slotInfo.key] or {}
@@ -560,7 +581,9 @@ local function BuildUI()
   else
     title:SetPoint("TOP", 0, -6)
   end
-  title:SetText("AutoMountGear")
+  local ver = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata)("AutoMountGear", "Version")
+  if ver and ver:find("project%-version") then ver = "dev" end
+  title:SetText("AutoMountGear" .. (ver and ("  |cff888888" .. ver .. "|r") or ""))
 
   local help = ui:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   help:SetPoint("TOPLEFT", 16, -34)
@@ -764,6 +787,7 @@ f:RegisterEvent("PLAYER_ENTERING_WORLD")
 f:RegisterEvent("UNIT_AURA")
 f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+f:RegisterEvent("BAG_UPDATE_DELAYED")
 
 f:SetScript("OnEvent", function(_, event, arg1)
   if event == "ADDON_LOADED" then
@@ -782,7 +806,7 @@ f:SetScript("OnEvent", function(_, event, arg1)
     C_Timer.After(1, Check)
   elseif event == "PLAYER_REGEN_ENABLED" then
     if pending ~= nil then Apply(pending) end
-  elseif event == "GET_ITEM_INFO_RECEIVED" then
+  elseif event == "GET_ITEM_INFO_RECEIVED" or event == "BAG_UPDATE_DELAYED" then
     if ui and ui:IsShown() then Refresh() end
   elseif event == "UNIT_AURA" and arg1 == "player" then
     Check()
