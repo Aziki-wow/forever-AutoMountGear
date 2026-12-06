@@ -135,13 +135,13 @@ class MountCycle(unittest.TestCase):
         self.assertEqual(self.m.worn(TRINKET1), OLD_TRINKET)
         self.assertFalse(self.m.has_prev())
 
-    def test_item_missing_prints_message(self):
+    def test_item_missing_is_skipped_silently(self):
         self.m.wear(TRINKET1, OLD_TRINKET)
         self.m.pick(TRINKET1, 999)  # not owned, no item info
         self.env.start()
         self.env.mount()
         self.assertEqual(self.m.worn(TRINKET1), OLD_TRINKET)
-        self.assertTrue(any("item 999" in line for line in self.env.printed()))
+        self.assertFalse(any("item 999" in line for line in self.env.printed()))
 
     def test_item_already_worn_elsewhere_swaps_slots(self):
         # Carrot worn in trinket 2, picked for trinket 1: the two trinkets swap

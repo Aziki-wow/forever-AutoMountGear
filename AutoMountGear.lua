@@ -581,7 +581,8 @@ local function BuildUI()
   else
     title:SetPoint("TOP", 0, -6)
   end
-  local ver = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata)("AutoMountGear", "Version")
+  local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  local ver = getMeta and getMeta("AutoMountGear", "Version")
   if ver and ver:find("project%-version") then ver = "dev" end
   title:SetText("AutoMountGear" .. (ver and ("  |cff888888" .. ver .. "|r") or ""))
 
