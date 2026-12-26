@@ -5,3 +5,7 @@ ignore:
   - logo.png
   - .github
   - tests
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
