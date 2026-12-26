@@ -14,6 +14,8 @@ M.equipped = {}   -- M.equipped[slotID] = itemID
 M.items    = {}   -- M.items[itemID] = { name = , loc = }
 M.mounted  = false
 M.combat   = false
+M.casting  = false
+M.refuse   = false -- the game silently ignores equipment changes
 M.cursor   = nil  -- { id =, bag =, slot =, inv = }
 M.eventFrame = nil
 
@@ -128,6 +130,8 @@ end
 -- Player state
 ---------------------------------------------------------------------------
 function IsMounted() return M.mounted end
+function GetTime() return M.now end
+function UnitCastingInfo() if M.casting then return "Mining" end end
 function InCombatLockdown() return M.combat end
 function UnitAffectingCombat() return M.combat end
 
@@ -157,6 +161,7 @@ PickupContainerItem = C_Container.PickupContainerItem
 
 function PickupInventoryItem(slot)
   assert(not M.combat, "armor swapped in combat")
+  if M.casting or M.refuse then return end
   local held = M.cursor
   local there = M.equipped[slot]
   M.equipped[slot] = held and held.id or nil
@@ -233,5 +238,7 @@ function M.prev(slot) return AutoMountGearDB.prev and AutoMountGearDB.prev[slot]
 function M.has_prev() return AutoMountGearDB.prev ~= nil end
 function M.set_mounted(v) M.mounted = v end
 function M.set_combat(v) M.combat = v end
+function M.set_casting(v) M.casting = v end
+function M.set_refuse(v) M.refuse = v end
 function M.clear_timers() M.timers = {} end
 function M.clear_printed() M.printed = {} end

@@ -223,6 +223,46 @@ class Combat(unittest.TestCase):
         self.assertEqual(self.m.worn(TRINKET1), OLD_TRINKET)
 
 
+class Casting(unittest.TestCase):
+    """Right-clicking a mining node dismounts and starts the cast at once."""
+
+    def setUp(self):
+        self.env = Env()
+        self.m = self.env.m
+        carrot_setup(self.env)
+        self.env.start()
+        self.env.mount()
+
+    def test_restore_waits_for_cast_to_finish(self):
+        self.m.set_casting(True)
+        self.env.dismount()
+        self.m.advance(30)  # longer than the retry limit would last
+        self.assertEqual(self.m.worn(TRINKET1), CARROT)
+        self.assertTrue(self.m.has_prev())
+
+        self.m.set_casting(False)
+        self.m.advance(1.1)
+        self.assertEqual(self.m.worn(TRINKET1), OLD_TRINKET)
+        self.assertFalse(self.m.has_prev())
+        self.assertEqual(self.env.printed(), [])
+
+    def test_refused_swap_is_retried(self):
+        self.m.set_refuse(True)
+        self.env.dismount()
+        self.assertTrue(self.m.has_prev())
+        self.m.set_refuse(False)
+        self.m.advance(2)
+        self.assertEqual(self.m.worn(TRINKET1), OLD_TRINKET)
+        self.assertFalse(self.m.has_prev())
+
+    def test_retries_stop_and_warn_once(self):
+        self.m.set_refuse(True)
+        self.env.dismount()
+        self.m.advance(30)
+        self.assertEqual(sum("could not equip" in l for l in self.env.printed()), 1)
+        self.assertTrue(self.m.has_prev())  # kept for the next mount cycle
+
+
 class Persistence(unittest.TestCase):
     def test_missed_restore_happens_on_next_login(self):
         env = Env()

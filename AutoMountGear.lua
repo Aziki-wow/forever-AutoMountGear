@@ -6,6 +6,7 @@
 -- Mount:    selected items are equipped; what you wore in those slots is remembered.
 -- Dismount: the remembered items are equipped again (also on forced dismount).
 -- In combat the swap waits until combat ends.
+-- While casting (e.g. mining straight from the saddle) the restore waits and retries.
 
 local ADDON = ...
 local DEBUG = false
@@ -186,6 +187,13 @@ local function PickupBagItem(bag, i)
   end
 end
 
+local warned = {} -- slots already reported since the last dismount
+local function WarnCouldNot(itemID, slot)
+  if warned[slot] then return end
+  warned[slot] = true
+  msg(T("could_not", GetItemInfo(itemID) or ("item " .. itemID), slot))
+end
+
 local function EquipToSlot(itemID, slot)
   if not itemID then return end
   if GetInventoryItemID("player", slot) == itemID then return end
@@ -219,10 +227,7 @@ local function EquipToSlot(itemID, slot)
 
   if reported then return end
   C_Timer.After(0.5, function()
-    if GetInventoryItemID("player", slot) ~= itemID then
-      local name = GetItemInfo(itemID) or ("item " .. itemID)
-      msg(T("could_not", name, slot))
-    end
+    if GetInventoryItemID("player", slot) ~= itemID then WarnCouldNot(itemID, slot) end
   end)
 end
 
@@ -246,8 +251,7 @@ local function UnequipToBags(slot, itemID)
   end
   -- No room: the item goes back on the character
   if CursorHasItem() then ClearCursor() end
-  local name = GetItemInfo(itemID) or ("item " .. itemID)
-  msg(T("could_not", name, slot))
+  WarnCouldNot(itemID, slot)
 end
 
 local function EquipMountGear()
@@ -266,8 +270,38 @@ local function EquipMountGear()
   dbg(T("equipped"))
 end
 
+local function IsBusy()
+  return (UnitCastingInfo and UnitCastingInfo("player"))
+      or (UnitChannelInfo and UnitChannelInfo("player"))
+end
+
+local function IsAvailable(itemID)
+  if FindInBags(itemID) then return true end
+  for slot = 1, 19 do
+    if GetInventoryItemID("player", slot) == itemID then return true end
+  end
+  return false
+end
+
+-- True while a slot still holds the mount item although we can take it back off.
+-- A slot the player has changed, or an item no longer owned, does not count.
+local function RestoreOutstanding()
+  for slot, id in pairs(DB.prev) do
+    local now = GetInventoryItemID("player", slot)
+    if now == DB.items[slot] and now ~= (id or nil) and (not id or IsAvailable(id)) then
+      return true
+    end
+  end
+  return false
+end
+
+local MAX_TRIES = 10
+local tries, lastTry = 0, 0
+
 local function RestoreGear()
   if not DB.prev then return end
+  if IsBusy() then return end -- the half-second tick tries again
+  tries, lastTry = tries + 1, GetTime()
   for slot, id in pairs(DB.prev) do
     if id then
       EquipToSlot(id, slot)
@@ -276,8 +310,11 @@ local function RestoreGear()
       UnequipToBags(slot, DB.items[slot])
     end
   end
-  DB.prev = nil
-  dbg(T("restored"))
+  -- Only forget the old gear once it is really back on
+  if not RestoreOutstanding() then
+    DB.prev = nil
+    dbg(T("restored"))
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -298,6 +335,7 @@ local function Apply(mounted)
     return
   end
   pending = nil
+  tries, warned = 0, {}
   if mounted then EquipMountGear() else RestoreGear() end
 end
 
@@ -313,6 +351,15 @@ local function Check()
   if m ~= wasMounted then
     wasMounted = m
     Apply(m)
+  elseif not m and DB.prev and DB.enabled and pending == nil and not InCombat()
+      and tries < MAX_TRIES and GetTime() - lastTry >= 1 then
+    -- An earlier restore was postponed or refused: try again
+    if RestoreOutstanding() then
+      RestoreGear()
+    else
+      DB.prev = nil
+      dbg(T("restored"))
+    end
   end
 end
 
